@@ -1,0 +1,48 @@
+# Multi-stage build for producer application
+# Build stage
+FROM node:18-alpine AS builder
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+COPY tsconfig*.json ./
+COPY nest-cli.json ./
+
+# Install dependencies including CLI
+RUN npm ci && npm install -g @nestjs/cli
+
+# Copy producer source code
+COPY apps/producer/ ./apps/producer/
+
+# Build the producer application
+RUN npm run build producer
+
+# Production stage
+FROM node:18-alpine AS production
+
+# Create a non-root user
+RUN addgroup -g 1001 -S nodejs && \
+    adduser -S nestjs -u 1001
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install only production dependencies
+RUN npm ci --only=production && npm cache clean --force
+
+# Copy built producer application from builder stage
+COPY --from=builder --chown=nestjs:nodejs /app/dist/apps/producer ./dist
+
+# Switch to non-root user
+USER nestjs
+
+# Expose port
+EXPOSE 3001
+
+# Start the producer application
+CMD ["node", "dist/main"]
